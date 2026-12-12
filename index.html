@@ -149,7 +149,7 @@ td.r,th.r{text-align:right;white-space:nowrap}
 {
 // ====== ตั้งค่า: ใส่ URL ของ GAS Web App (ลงท้าย /exec) ======
 const API_URL = 'https://script.google.com/macros/s/AKfycbwSoOarqd_6tC0j7wqdwhel3s7TSF1lsbFhyjRKIZBjL_Y5FHX-Ri0E-KVkrA1xHgzS/exec';
-const VERSION = 'v0.14';
+const VERSION = 'v0.15';
 // ============================================================
 
 // หมวดตามใบแจ้งซ่อมกระดาษ (ค่าที่เก็บ = ชื่อปุ่ม ห้ามซ้ำกัน)
@@ -216,6 +216,12 @@ function renderShell(){
 function go(p){if(!can(p))p='report';S.page=p;renderShell();$('side').classList.remove('open');R[p]()}
 const main=h=>{$('main').innerHTML=h};
 function openMd(h){$('mc').innerHTML=h;$('ov').classList.add('on');$('mc').onclick=null;$('mc').oninput=null}
+/* รูปและ PDF ไม่แชร์สาธารณะแล้ว — ขอไฟล์จาก GAS หลังตรวจ token */
+async function openFile(t,kind){const d=await run(()=>api('file',{id:t.id,kind}));if(!d)return;
+ const bin=atob(d.data),u8=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u8[i]=bin.charCodeAt(i);
+ const url=URL.createObjectURL(new Blob([u8],{type:d.mime||(kind==='pdf'?'application/pdf':'image/jpeg')}));
+ if(kind==='photo'&&$('fview')){$('fview').innerHTML=`<img src="${url}" alt="รูปที่แจ้ง" style="max-width:100%;border-radius:10px;margin-top:12px">`;return}
+ const a=document.createElement('a');a.href=url;a.download=d.name||(t.id+'.pdf');document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
 function closeMd(){$('ov').classList.remove('on')}
 
 // ---------- ล็อกอิน ----------
@@ -271,15 +277,15 @@ function ticketMd(t){const s=t.step,act=t.can.includes('act'),rcv=t.can.includes
  const extra=['supply','dir','sys'].includes(S.user.role)?[`<button class="btn ${s===3?'':'ghost '}sm" id="prf">พิมพ์ใบแจ้งซ่อม (หัวหน้าช่าง → พ่อบ้าน → ผอ.)</button>`]:[];if(t.track==='B'&&s>=3)extra.push(`<button class="btn ghost sm" id="prt">พิมพ์รายงานขอ${esc(t.kind||'ซื้อ')}</button>`);
  if(t.track==='B'&&s>=7&&['supply','dir','sys'].includes(S.user.role))extra.push(`<label class="btn ghost sm">แนบ PDF เอกสารที่เซ็นครบ<input type="file" id="pdf" accept="application/pdf" hidden></label>`);
  if(t.canCancel)extra.push(`<button class="btn ghost sm" id="tcan" style="color:var(--org);border-color:var(--org)">${S.user.role==='sec'?'ผอ. ไม่อนุมัติ':'ไม่อนุมัติ / ยกเลิกใบ'}</button>`);
- if(t.pdfUrl)extra.push(`<a class="btn ghost sm" href="${esc(t.pdfUrl)}" target="_blank" rel="noopener">เปิด PDF ที่แนบ</a>`);
- if(t.photoUrl)extra.push(`<a class="btn ghost sm" href="${esc(t.photoUrl)}" target="_blank" rel="noopener">ดูรูปที่แจ้ง</a>`);
+ if(t.pdfUrl)extra.push(`<button class="btn ghost sm" data-file="pdf">เปิด PDF ที่แนบ</button>`);
+ if(t.photoUrl)extra.push(`<button class="btn ghost sm" data-file="photo">ดูรูปที่แจ้ง</button>`);
  openMd(`<h2 style="margin-top:0;padding-right:40px">${esc(t.id)} · ${esc(t.what)}</h2>
  <p class="mute" style="margin-top:0">${esc(t.unit)}${t.unitCode?' (รหัส '+esc(t.unitCode)+')':''} · <b>${esc(t.area)}</b>${t.room&&t.room!==t.area?' · '+esc(t.room):''}${t.assetNo?' · เลข '+esc(t.assetNo):''} · ${esc(t.cat)}<br>อาการ: ${esc(t.detail||'-')}<br>ผู้แจ้ง: ${esc(t.reporter)} ${t.tel?'โทร '+esc(t.tel):''}</p>
  ${stepBar(t)}<p>ตอนนี้: <b>${esc(t.stepName)}</b> ${t.urgent?'<span class="pill o">เร่งด่วน</span>':''}</p>
  ${t.techResult?`<p><b>ผลตรวจช่าง:</b> ${esc(t.techResult)}</p>`:''}
  ${t.items.length?`<div class="scroll"><table><tr><th>รายการ</th><th class="r">จำนวน</th><th class="r">ราคา</th></tr>${t.items.map(i=>`<tr><td>${esc(i.name)}</td><td class="r">${i.qty}</td><td class="r">${(i.qty*i.price).toLocaleString('th-TH')}</td></tr>`).join('')}<tr><td colspan="2"><b>รวม (${esc(t.kind)})</b></td><td class="r"><b>${baht(t.total)}</b></td></tr></table></div>`:''}
  ${t.budgetNote?`<p class="mute">แผนเงินบำรุง: ${esc(t.budgetNote)}</p>`:''}${t.actual?`<p class="mute">จ่ายจริง: <b>${baht(t.actual)}</b></p>`:''}
- <div style="margin:16px 0">${A}</div>${extra.length?`<div style="display:flex;flex-wrap:wrap;gap:8px">${extra.join('')}</div>`:''}
+ <div style="margin:16px 0">${A}</div>${extra.length?`<div style="display:flex;flex-wrap:wrap;gap:8px">${extra.join('')}</div>`:''}<div id="fview"></div>
  <h3>ประวัติ</h3><table class="hist">${t.history.map(h=>`<tr><td style="white-space:nowrap">${fdt(h.at)}</td><td>${esc(h.stepName)}</td><td>${esc(h.by)}${h.note?'<br><span class="mute">'+esc(h.note)+'</span>':''}</td></tr>`).join('')}</table>`);
  const after=d=>{closeMd();toast(`${t.id}: ${d.stepName}`);refreshQueue(0);R[S.page]()};
  if($('actl')){drawActs(t);$('mc').oninput=e=>{if(e.target.id==='actq')drawActs(t)};
@@ -287,6 +293,7 @@ function ticketMd(t){const s=t.step,act=t.can.includes('act'),rcv=t.can.includes
  $('mc').onclick=e=>{const g=x=>e.target.closest(x);let b;
   if(b=g('[data-m]')){({A:formA,B:formB,D:formD})[b.dataset.m](t);return}
   if(b=g('[data-adv]')){quick(t,'advance',{});return}
+  if(b=g('[data-file]')){openFile(t,b.dataset.file);return}
   if(e.target.id==='pout'){$('poutf').innerHTML=`<label class="f" for="psrc">แหล่งเงิน / เหตุผล</label><input type="text" id="psrc" placeholder="เช่น เงินบำรุงส่วนกลาง กรณีเร่งด่วน"><div style="margin-top:10px"><button class="btn" id="pok">ยืนยัน ส่งพัสดุ</button></div>`;return}
   if(e.target.id==='ain'){const r=document.querySelector('input[name=act]:checked');if(!r){toast('เลือกกิจกรรมก่อน',true);return}quick(t,'advance',{decision:'in',actCode:r.value},'ตัดงบ '+r.value+' แล้ว');return}
   if(e.target.id==='a7'){if(!(Number($('actv').value)>0)){toast('ใส่ยอดจ่ายจริง',true);return}quick(t,'advance',{actual:$('actv').value,paidDate:$('paid').value});return}

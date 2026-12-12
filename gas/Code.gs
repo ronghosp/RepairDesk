@@ -9,7 +9,7 @@
  *  3) Deploy เป็น Web app: Execute as = Me, Who has access = Anyone
  */
 
-const VERSION = 'v0.14';
+const VERSION = 'v0.15';
 
 // ---------- โครงสร้างข้อมูล ----------
 const SHEETS = {
@@ -277,6 +277,7 @@ const PRIVATE = {
     return d;
   },
   qrList: (req, u) => { need_(u, []); return { assets: rows_('Assets'), rooms: rows_('Rooms') }; },
+  file: (req, u) => ticketFile_(req, u),
   attachPdf: (req, u) => {
     need_(u, ['supply']);
     const t = findTicket_(req.id);
@@ -1017,8 +1018,47 @@ function saveFile_(dataUrl, name, mime) {
   if (bytes.length > 5 * 1024 * 1024) throw new Error('ไฟล์ใหญ่เกิน 5 MB');
   const folder = DriveApp.getFolderById(cfg_('folderId'));
   const f = folder.createFile(Utilities.newBlob(bytes, m[1] || mime, name));
-  f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  // ไม่แชร์แบบ "ทุกคนที่มีลิงก์" — หน้าเว็บขอไฟล์ผ่าน action 'file' หลังตรวจ token แล้ว
   return f.getUrl();
+}
+function fileId_(url) {
+  const m = String(url || '').match(/(?:\/d\/|[?&]id=)([-\w]{20,})/);
+  return m ? m[1] : '';
+}
+// ส่งรูปหรือ PDF ของใบงานให้ผู้ใช้ที่เข้าสู่ระบบแล้ว (เฉพาะไฟล์ในโฟลเดอร์ของระบบ)
+function ticketFile_(req, u) {
+  const t = findTicket_(req.id);
+  if (!t) throw new Error('ไม่พบเลขงาน');
+  const kind = req.kind === 'pdf' ? 'pdf' : 'photo';
+  const id = fileId_(kind === 'pdf' ? t.pdfUrl : t.photoUrl);
+  if (!id) throw new Error('ใบนี้ไม่มีไฟล์แนบ');
+  const f = DriveApp.getFileById(id), folderId = cfg_('folderId');
+  let inFolder = false;
+  const it = f.getParents();
+  while (it.hasNext()) if (it.next().getId() === folderId) { inFolder = true; break; }
+  if (!inFolder) throw new Error('ไฟล์นี้ไม่ได้อยู่ในโฟลเดอร์ของระบบ');
+  const b = f.getBlob();
+  return { name: f.getName(), mime: b.getContentType(), data: Utilities.base64Encode(b.getBytes()) };
+}
+
+/**
+ * รันครั้งเดียวจาก editor: เปลี่ยนไฟล์เดิมในโฟลเดอร์ RepairDesk ให้เป็นส่วนตัว (ปิด "ทุกคนที่มีลิงก์")
+ * ถ้าไฟล์เยอะจนหมดเวลา ให้รันซ้ำจนข้อความบอกว่าเหลือ 0
+ */
+function unsharePhotos() {
+  const folder = DriveApp.getFolderById(cfg_('folderId'));
+  const start = Date.now(), files = folder.getFiles();
+  let done = 0, left = 0;
+  while (files.hasNext()) {
+    const f = files.next();
+    if (f.getSharingAccess() === DriveApp.Access.PRIVATE) continue;
+    if (Date.now() - start > 4.5 * 60 * 1000) { left++; continue; }
+    f.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
+    done++;
+  }
+  const msg = 'เปลี่ยนเป็นส่วนตัวแล้ว ' + done + ' ไฟล์ · ยังเหลือ ' + left + ' ไฟล์' + (left ? ' (รันซ้ำอีกครั้ง)' : '');
+  Logger.log(msg);
+  return msg;
 }
 
 // ---------- Sheet helpers ----------
